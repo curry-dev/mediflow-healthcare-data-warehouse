@@ -2,14 +2,14 @@
 
 ![Snowflake](https://img.shields.io/badge/Snowflake-29B5E8?style=for-the-badge&logo=snowflake&logoColor=white) ![dbt](https://img.shields.io/badge/dbt-FF694B?style=for-the-badge&logo=dbt&logoColor=white) ![Airflow](https://img.shields.io/badge/Apache_Airflow-017CEE?style=for-the-badge&logo=apacheairflow&logoColor=white) ![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
 
-**From healthcare claims to analytics-ready data: a batch ELT reference implementation using Snowflake, dbt and Apache Airflow.**
+**A batch ELT pipeline for healthcare claims using Snowflake, dbt and Airflow.**
 
-> Portfolio adaptation of Kayvan Shah's MIT-licensed MediFlow project. This repository contains implementation code and reconstructed synthetic fixtures; no live deployment or production validation is claimed.
+I worked on this project to learn how healthcare claims can be loaded into a warehouse and turned into useful reporting tables. I based it on Kayvan Shah’s MIT-licensed MediFlow project and use fictional data for the demo.
 
 [Architecture](#architecture) · [Data model](#data-model) · [Orchestration](#orchestration) · [Analytics](#analytics) · [Setup](#setup) · [Limitations](#limitations)
 
 ## Business context
-Healthcare claims arrive as operational records rather than analyst-friendly datasets. MediFlow separates ingestion, standardization, dimensional modeling and aggregation so analysts can explore paid amounts, provider activity and repeat service patterns using consistent SQL models.
+Raw claims files are not easy to report on directly. I split the pipeline into ingestion, staging, core models and marts so I can answer questions about claim payments, provider activity and repeat visits without rewriting the same joins every time.
 
 ## Architecture
 ```mermaid
@@ -26,7 +26,7 @@ flowchart TD
   T --> Q[SQL analytics]
   F -. validation .-> V[dbt tests]
 ```
-Airflow moves files using Snowflake PUT and COPY INTO. dbt executes transformations inside Snowflake, avoiding a separate Spark compute layer. PostgreSQL is used for Airflow metadata, not healthcare storage.
+Airflow loads the CSV files using Snowflake PUT and COPY INTO. I run the transformations with dbt inside Snowflake, so there is no need for a separate Spark cluster. PostgreSQL is only used for Airflow metadata.
 
 ## Data model
 ```mermaid
@@ -92,7 +92,7 @@ flowchart LR
 flowchart LR
   A[Daily master trigger] --> B[Claims ingestion] --> C[Provider ingestion] --> D[dbt staging] --> E[dbt core and marts] --> F[dbt test]
 ```
-The master waits for each child DAG. Child schedules are disabled in this adaptation to avoid duplicate scheduled runs. Tasks retry once after two minutes. Tests run after models are built; they do not provide atomic publication.
+I set up the master DAG to wait for each child DAG before moving on. The child DAGs have no independent schedule, which avoids running them twice. Failed tasks get one retry after two minutes. dbt tests run after the models are built, so a failed test does not automatically hide the new tables.
 
 ## Analytics
 | Mart | Grain | Measures |
@@ -112,7 +112,7 @@ GROUP BY month ORDER BY month;
 The five synthetic claims total 760.50 allowed and 645.25 paid; these are expected fixture totals, not measured warehouse results.
 
 ## Data quality
-The repository includes unique and not-null tests on claim and provider identifiers, a not-null test on allowed amounts, and a demonstration singular test for paid amounts exceeding allowed amounts. The latter is a simplified business assumption, not a universal claims rule. The seed reference table is optional and not used by current models.
+I added uniqueness and not-null checks for claim and provider IDs, plus a not-null check for allowed amounts. There is also a custom SQL test that flags paid amounts greater than allowed amounts. The latter is a simplified business assumption, not a universal claims rule. The seed reference table is optional and not used by current models.
 
 ## Repository layout
 ```text
@@ -126,7 +126,7 @@ The repository includes unique and not-null tests on claim and provider identifi
 ```
 
 ## Setup
-These are reconstruction instructions, not a verified deployment. Use an isolated development Snowflake account and Docker environment. The supplied dependency versions are retained from the original project and may require compatibility or security updates.
+To try this locally, use a development Snowflake account and Docker. Check dependency versions before running it. I have not tested this setup end to end.
 
 1. Provision a Snowflake database and RAW schema using `sql/bootstrap.sql`. Configure a dedicated runtime role with required object creation and warehouse privileges; avoid ACCOUNTADMIN for daily runs.
 2. Copy `airflow/.env.example` to `airflow/.env` and fill in credentials, a URL-safe random PostgreSQL password, an Airflow admin password, and a valid Fernet key (generate with `cryptography.fernet.Fernet.generate_key()`). Set the connection JSON consistently with the dbt credentials. Never commit the populated file.
@@ -143,6 +143,6 @@ These are reconstruction instructions, not a verified deployment. Use an isolate
 - See [engineering notes](docs/engineering-notes.md) for incremental loading, reconciliation, security and publication improvements.
 
 ## Attribution and license
-Original project: [Kayvan Shah — MediFlow](https://github.com/KayvanShah1/mediflow). Original copyright and [MIT license](LICENSE) retained. Portfolio adaptation adds documentation, synthetic data, SQL examples and configuration corrections. No tutorial URL was supplied for this project.
+I based this project on [Kayvan Shah — MediFlow](https://github.com/KayvanShah1/mediflow), distributed under the [MIT license](LICENSE). Copyright and license notices are retained.
 
 Reference dataset for further exploration: [CMS Medicare Claims Synthetic Public Use Files](https://www.cms.gov/data-research/statistics-trends-and-reports/medicare-claims-synthetic-public-use-files).
